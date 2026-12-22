@@ -1,0 +1,36 @@
+#!/bin/sh
+# Notify memory-repo subscribers that main changed, so each of them pulls.
+#
+# Subscribers are listed in the "subscribers" file beside this hook's repo:
+# one per line, "<name> <ssh-target>", blank lines and #-comments ignored.
+# Notification is best-effort and asynchronous: an offline subscriber simply
+# misses the poke and catches up through its boot/periodic pull.
+set -u
+
+BARE="$(cd "$(dirname "$0")/.." && pwd)"
+SUBSCRIBERS="$BARE/subscribers"
+LOG="$BARE/notify.log"
+
+# Consume the ref lines git passes on stdin.
+refs=""
+while read -r old new ref; do
+    refs="$refs $ref"
+done
+printf '%s push:%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$refs" >>"$LOG"
+
+[ -f "$SUBSCRIBERS" ] || exit 0
+while read -r name target rest; do
+    case "$name" in ''|'#'*) continue ;; esac
+    [ -n "${target:-}" ] || continue
+    (
+        if ssh -o BatchMode=yes -o ConnectTimeout=8 "$target" \
+            '~/hermes-memory/sync.sh pull' >>"$LOG" 2>&1; then
+            printf '%s notified %s (%s) ok\n' \
+                "$(date '+%Y-%m-%d %H:%M:%S')" "$name" "$target" >>"$LOG"
+        else
+            printf '%s notify %s (%s) failed, will catch up on boot/periodic pull\n' \
+                "$(date '+%Y-%m-%d %H:%M:%S')" "$name" "$target" >>"$LOG"
+        fi
+    ) >/dev/null 2>&1 &
+done <"$SUBSCRIBERS"
+exit 0
