@@ -180,6 +180,39 @@ exec hermes "$@"
 WRAP
 chmod +x "$PREFIX/bin/hermes-trial"
 
+# --- 6. Tailnet web interface (dashboard) ------------------------------------
+# Dashboard binds loopback only; Tailscale Serve publishes it tailnet-only.
+# Set a dashboard password first (generated, stored mode 600 for retrieval),
+# declare the public URL so host-header validation accepts the tailnet name,
+# and supervise the dashboard like the sync service.
+if [ ! -f "$TRIAL/dashboard-password.txt" ]; then
+    umask 077
+    python3 -c 'import secrets,string; print("".join(secrets.choice(string.ascii_letters+string.digits) for _ in range(24)))'         > "$TRIAL/dashboard-password.txt"
+    chmod 600 "$TRIAL/dashboard-password.txt"
+    HERMES_HOME="$HERMES_HOME_DIR" hermes dashboard password         --username "${HERMES_DASHBOARD_USER:-michael}"         --password-stdin < "$TRIAL/dashboard-password.txt" >/dev/null
+    log "Dashboard password generated at $TRIAL/dashboard-password.txt"
+fi
+if [ -n "${HERMES_DASHBOARD_PUBLIC_URL:-}" ]; then
+    HERMES_HOME="$HERMES_HOME_DIR" hermes config set         dashboard.public_url "$HERMES_DASHBOARD_PUBLIC_URL" >/dev/null
+fi
+mkdir -p "$PREFIX/var/service/hermes-dashboard/log"
+cat > "$PREFIX/var/service/hermes-dashboard/run" <<'RUN'
+#!/data/data/com.termux/files/usr/bin/sh
+exec 2>&1
+export HERMES_HOME="$HOME/hermes-trial/home"
+exec hermes dashboard --host 127.0.0.1 --port 9119 --no-open
+RUN
+chmod +x "$PREFIX/var/service/hermes-dashboard/run"
+cat > "$HOME/.termux/boot/start-hermes-dashboard" <<'BOOT'
+#!/data/data/com.termux/files/usr/bin/sh
+service-daemon start >/dev/null 2>&1 || true
+BOOT
+chmod +x "$HOME/.termux/boot/start-hermes-dashboard"
+service-daemon start >/dev/null 2>&1 || true
+log "Dashboard on 127.0.0.1:9119; publish tailnet-only with:"
+log "  tailscale serve --bg --https=9119 http://127.0.0.1:9119"
+log "and set HERMES_DASHBOARD_PUBLIC_URL=https://<machine>.<tailnet>.ts.net:9119 before re-running, or set dashboard.public_url in config.yaml."
+
 # Restart the gateway so MCP tools register for new sessions.
 HERMES_HOME="$HERMES_HOME_DIR" hermes gateway stop --yes >/dev/null 2>&1 || true
 

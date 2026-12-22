@@ -93,6 +93,23 @@ Add other machines as memory subscribers by listing them, one per line as
 phone. Each subscriber needs an SSH target reachable from the phone and a
 working copy at `~/hermes-memory` containing `sync.sh`.
 
+## Tailnet web interface
+
+The Hermes dashboard binds `127.0.0.1:9119` on the phone under a
+termux-services service, and Tailscale Serve publishes it tailnet-only:
+
+```sh
+tailscale serve --bg --https=9119 http://127.0.0.1:9119
+```
+
+Set `dashboard.public_url` in the trial home's `config.yaml` to the exact
+tailnet URL (for example `https://phone-router-phone.<tailnet>.ts.net:9119`)
+or the dashboard's host-header defense rejects proxied requests with
+`400 Invalid Host header`. Sign-in is a username and password set with
+`hermes dashboard password`; the installer generates one and stores it mode
+600 at `~/hermes-trial/dashboard-password.txt` for retrieval. Nothing is
+exposed to the public internet: Funnel stays off for this port.
+
 ## Gotchas learned the hard way
 
 - The Termux Hermes package may initially lack the `mcp` Python SDK; if
